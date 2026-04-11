@@ -248,7 +248,6 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false
-    let interval: ReturnType<typeof setInterval>
     async function check() {
       try {
         const s = (await (await fetch(`${API}/summary`)).json()) as Summary
@@ -262,10 +261,12 @@ export default function App() {
           ])
           if (!cancelled) { setMeters(mR.items); setIncidents(iR.items); setTotal(iR.total); setLoaded(true) }
         }
-      } catch {}
+      } catch {
+        /* omrežje / API ni na voljo med čakanjem */
+      }
     }
-    check()
-    interval = setInterval(check, 2500)
+    const interval = setInterval(() => { void check() }, 2500)
+    void check()
     return () => { cancelled = true; clearInterval(interval) }
   }, [])
 
@@ -275,11 +276,21 @@ export default function App() {
     if (m) params.set('meter', m)
     if (df) params.set('date_from', df)
     if (dt) params.set('date_to', dt)
-    try { const j = await (await fetch(`${API}/incidents?${params}`)).json(); setIncidents(j.items); setTotal(j.total) } catch {}
+    try {
+      const j = await (await fetch(`${API}/incidents?${params}`)).json()
+      setIncidents(j.items)
+      setTotal(j.total)
+    } catch {
+      /* napaka pri nalaganju dogodkov */
+    }
   }, [])
 
   useEffect(() => {
-    if (loaded) fetchIncidents(kindFilter, page, incidentSearch || undefined, dateFrom || undefined, dateTo || undefined)
+    if (!loaded) return
+    const t = setTimeout(() => {
+      void fetchIncidents(kindFilter, page, incidentSearch || undefined, dateFrom || undefined, dateTo || undefined)
+    }, 0)
+    return () => clearTimeout(t)
   }, [loaded, kindFilter, page, incidentSearch, dateFrom, dateTo, fetchIncidents])
 
   const kpi = summary?.kpi
