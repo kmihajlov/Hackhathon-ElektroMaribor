@@ -19,6 +19,9 @@ interface Classification { total: number; n_outage: number; n_comms: number; n_o
 interface Summary { ready: boolean; message?: string; kpi?: KPI; classification?: Classification }
 interface MeterItem { meter_id: string; n_incidents: number; total_hours: number; n_outage: number; n_comms: number; n_other: number; longest_hours: number }
 interface Incident { id: string; meter_id: string; start_ts: string; end_ts: string; duration_hours: number; kind: string; confidence: number; peak_grid_fraction: number }
+interface HourlyReading { ts: string; value: number; anomaly: number; kind: string; confidence: number }
+interface MeterStats { meter_id: string; n_readings: number; n_zero: number; avg_nonzero: number; max_value: number; n_anomaly_hours: number; anomaly_pct: number }
+interface MeterDetail { stats: MeterStats; readings: HourlyReading[] }
 
 /* ---------- SVG icons (Lucide-style) ---------- */
 const Icon = ({ d, ...p }: { d: string } & React.SVGProps<SVGSVGElement>) => (
@@ -139,7 +142,7 @@ function MeterDistribution({ meters, totalMeters }: { meters: MeterItem[]; total
 
 /* ---------- top meters stacked bar ---------- */
 function TopMetersChart({ meters }: { meters: MeterItem[] }) {
-  const top = meters.slice(0, 10)
+  const top = [...meters].sort((a, b) => b.n_incidents - a.n_incidents).slice(0, 10)
   const maxN = Math.max(...top.map(m => m.n_incidents), 1)
   return (
     <div className="stacked-chart">
@@ -184,6 +187,314 @@ function Skeleton() {
   )
 }
 
+/* ---------- kind color helpers ---------- */
+const KIND_COLOR: Record<string, string> = {
+  normal: 'var(--surface)',
+  outage: '#EF9A9A',
+  comms: '#FFF176',
+  other: '#CE93D8',
+  dead_meter: '#EFEBE9',
+}
+const PIE_COLOR: Record<string, string> = {
+  normal:   '#A5D6A7',
+  outage:   '#EF9A9A',
+  comms:    '#FFF176',
+  other:    '#CE93D8',
+  nodata:   '#BDBDBD',
+}
+const KIND_LABEL: Record<string, string> = {
+  normal: 'Normalno',
+  outage: 'Izpad',
+  comms: 'Komunikacijska napaka',
+  other: 'Druga anomalija',
+  dead_meter: 'Mrtvi merilnik',
+}
+
+/* ---------- SVG pie chart ---------- */
+function PieChart({ readings }: { readings: HourlyReading[] }) {
+  const slices = useMemo(() => {
+    let normal = 0, outage = 0, comms = 0, other = 0
+    const days = new Set<string>()
+    for (const r of readings) {
+      days.add(r.ts.slice(0, 10))
+      if (!r.anomaly) normal++
+      else if (r.kind === 'outage') outage++
+      else if (r.kind === 'comms') comms++
+      else other++
+    }
+    const totalPossible = days.size * 24
+    const noData = Math.max(0, totalPossible - readings.length)
+    const total = totalPossible || 1
+    return [
+      { label: 'Normalno',   value: normal,  color: PIE_COLOR.normal },
+      { label: 'Izpad',      value: outage,  color: PIE_COLOR.outage },
+      { label: 'Komunikacija', value: comms, color: PIE_COLOR.comms },
+      { label: 'Druge',      value: other,   color: PIE_COLOR.other },
+      { label: 'Ni podatka', value: noData,  color: PIE_COLOR.nodata },
+    ].map(s => ({ ...s, pct: s.value / total }))
+  }, [readings])
+
+  const cx = 100, cy = 100, r = 92, holeR = 38
+  let angle = -Math.PI / 2
+  const paths = slices.map(s => {
+    const start = angle
+    const sweep = s.pct * 2 * Math.PI
+    angle += sweep
+    if (sweep === 0) return null
+    const x1 = cx + r * Math.cos(start), y1 = cy + r * Math.sin(start)
+    const x2 = cx + r * Math.cos(angle), y2 = cy + r * Math.sin(angle)
+    const large = sweep > Math.PI ? 1 : 0
+    const mid = start + sweep / 2
+    return {
+      d: `M${cx},${cy} L${x1},${y1} A${r},${r} 0 ${large},1 ${x2},${y2} Z`,
+      color: s.color, label: s.label,
+      value: s.value, pct: s.pct, mid,
+    }
+  })
+
+  return (
+    <div className="pie-wrap">
+      <div className="pie-container">
+        <svg viewBox="0 0 200 200" className="pie-svg">
+          {paths.map((p, i) => p && (
+            <path key={i} d={p.d} fill={p.color} stroke="#fff" strokeWidth="2">
+              <title>{p.label}: {p.value} ur ({(p.pct * 100).toFixed(1)}%)</title>
+            </path>
+          ))}
+          <circle cx={cx} cy={cy} r={holeR} fill="#fff" />
+        </svg>
+      </div>
+    </div>
+  )
+}
+
+/* ---------- per-meter heatmap (days × hours) ---------- */
+function MeterHeatmap({ readings }: { readings: HourlyReading[] }) {
+  const byDay = useMemo(() => {
+    const map = new Map<string, HourlyReading[]>()
+    for (const r of readings) {
+      const d = r.ts.slice(0, 10)
+      if (!map.has(d)) map.set(d, Array(24).fill(null))
+      const h = new Date(r.ts).getHours()
+      map.get(d)![h] = r
+    }
+    return [...map.entries()].sort(([a], [b]) => a.localeCompare(b))
+  }, [readings])
+
+  if (byDay.length === 0) return <p className="empty-text">Ni podatkov.</p>
+
+  return (
+    <div className="heatmap-wrap">
+      <div className="heatmap-hours">
+        <span className="heatmap-corner" />
+        {Array.from({ length: 24 }, (_, h) => (
+          <span key={h} className="heatmap-h-label">{h}</span>
+        ))}
+      </div>
+      {byDay.map(([day, hours]) => (
+        <div key={day} className="heatmap-row">
+          <span className="heatmap-day-label">{day.slice(8, 10)}.{day.slice(5, 7)}</span>
+          {hours.map((r, h) => (
+            <div
+              key={h}
+              className="heatmap-cell"
+              style={{ background: r ? (r.anomaly ? KIND_COLOR[r.kind] || PIE_COLOR.outage : PIE_COLOR.normal) : PIE_COLOR.nodata }}
+              title={r ? `${day} ${String(h).padStart(2,'0')}:00\nMeritev: ${r.value.toFixed(1)} W\nVrsta: ${KIND_LABEL[r.kind] ?? r.kind}` : 'Ni podatka'}
+            />
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/* ---------- meter detail PAGE ---------- */
+const DETAIL_PAGE_SIZE = 15
+
+function MeterDetailPage({ initialId, onBack }: { initialId: string; onBack: () => void }) {
+  const [searchInput, setSearchInput] = useState(`m${initialId}`)
+  const [detail, setDetail] = useState<MeterDetail | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [incPage, setIncPage] = useState(0)
+  const [incidents, setIncidents] = useState<Incident[]>([])
+  const [incTotal, setIncTotal] = useState(0)
+  const [activeId, setActiveId] = useState(initialId)
+  const [kindFilter, setKindFilter] = useState('all')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
+
+  const fetchInc = async (id: string, p: number, kind: string, df: string, dt: string) => {
+    const params = new URLSearchParams({ meter: id, limit: String(DETAIL_PAGE_SIZE), offset: String(p * DETAIL_PAGE_SIZE) })
+    if (kind !== 'all') params.set('kind', kind)
+    if (df) params.set('date_from', df)
+    if (dt) params.set('date_to', dt)
+    try {
+      const res = await fetch(`${API}/incidents?${params}`).then(r => r.json())
+      setIncidents(res.items)
+      setIncTotal(res.total)
+    } catch { /* ignore */ }
+  }
+
+  const loadMeter = async (id: string) => {
+    if (!id) return
+    setLoading(true)
+    setDetail(null)
+    setIncidents([])
+    setIncPage(0)
+    setKindFilter('all')
+    setDateFrom('')
+    setDateTo('')
+    try {
+      const [detailRes] = await Promise.all([
+        fetch(`${API}/meter/${id}/detail`).then(r => r.json()),
+      ])
+      setDetail(detailRes)
+      setActiveId(id)
+      await fetchInc(id, 0, 'all', '', '')
+    } catch { /* ignore */ }
+    setLoading(false)
+  }
+
+  useEffect(() => { void loadMeter(initialId) }, [initialId])
+
+  useEffect(() => {
+    if (!activeId) return
+    void fetchInc(activeId, incPage, kindFilter, dateFrom, dateTo)
+  }, [incPage, kindFilter, dateFrom, dateTo])
+
+  const handleSearch = () => {
+    const id = searchInput.trim().replace(/^m/i, '')
+    if (id) void loadMeter(id)
+  }
+
+  const s = detail?.stats
+  const readings = detail?.readings ?? []
+  const incTotalPages = Math.ceil(incTotal / DETAIL_PAGE_SIZE)
+
+  const statCards = s ? [
+    { label: 'Vseh meritev', value: s.n_readings, unit: 'ur podatkov', dec: 0, accent: false, icon: Icons.barChart },
+    { label: 'Povp. meritev', value: s.avg_nonzero, unit: 'W (brez ničel)', dec: 1, accent: false, icon: Icons.zap },
+    { label: 'Največja meritev', value: s.max_value, unit: 'W', dec: 1, accent: false, icon: Icons.clock },
+    { label: 'Ur z vrednostjo 0', value: s.n_zero, unit: 'ur brez meritve', dec: 0, accent: false, icon: Icons.alert },
+    { label: 'Anomalnih ur', value: s.n_anomaly_hours, unit: 'ur z anomalijo', dec: 0, accent: true, icon: Icons.clipboard },
+    { label: 'Delež anomalij', value: s.anomaly_pct, unit: '% vseh meritev', dec: 1, accent: true, icon: Icons.alert },
+  ] : []
+
+  return (
+    <div className="detail-page">
+      <div className="detail-page-header">
+        <button className="back-btn" onClick={onBack}>
+          <svg width="16" height="16" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+          Nazaj
+        </button>
+        <h2>Analiza merilnika {activeId ? `m${activeId}` : ''}</h2>
+        <div className="search-box md-page-search">
+          <svg className="search-icon" width="16" height="16" viewBox="0 0 16 16"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" strokeWidth="1.5"/><path d="M11 11l3.5 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
+          <input type="text" placeholder="Iskanje merilnika …" value={searchInput}
+            onChange={e => setSearchInput(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') handleSearch() }} />
+          {searchInput && <button className="search-clear" onClick={() => setSearchInput('')}>&times;</button>}
+        </div>
+        <button className="md-btn" onClick={handleSearch} disabled={loading}>{loading ? '…' : 'Išči'}</button>
+      </div>
+
+      <div className="detail-page-body">
+        {loading && <div className="md-loading"><div className="spinner-lg" /></div>}
+
+        {!loading && s && s.n_readings > 0 && (
+          <>
+            {/* KPI-style stat cards */}
+            <section className="kpi-row">
+              {statCards.map((c, i) => (
+                <div key={c.label} className={`kpi-card fade-up ${c.accent ? 'accent' : ''}`} style={{ animationDelay: `${i * 60}ms` }}>
+                  <div className={`kpi-icon ${c.accent ? 'kpi-icon-accent' : ''}`}>{c.icon}</div>
+                  <span className="kpi-label">{c.label}</span>
+                  <span className="kpi-value"><AnimNum value={c.value} decimals={c.dec} /></span>
+                  <span className="kpi-unit">{c.unit}</span>
+                </div>
+              ))}
+            </section>
+
+            <div className="card heatmap-card">
+              <h3>Urni prikaz (vsak kvadrat = 1 ura)</h3>
+              <div className="heatmap-pie-row">
+                <div className="heatmap-scroll">
+                  <MeterHeatmap readings={readings} />
+                </div>
+                <PieChart readings={readings} />
+              </div>
+              <div className="heatmap-legend-fixed">
+                <span><span className="hm-dot" style={{background: PIE_COLOR.normal}} /> Normalno</span>
+                <span><span className="hm-dot" style={{background: PIE_COLOR.outage}} /> Izpad</span>
+                <span><span className="hm-dot" style={{background: PIE_COLOR.comms, border:'1px solid #ddd'}} /> Komunikacija</span>
+                <span><span className="hm-dot" style={{background: PIE_COLOR.other}} /> Druge</span>
+                <span><span className="hm-dot" style={{background: PIE_COLOR.nodata}} /> Ni podatka</span>
+              </div>
+            </div>
+
+            <div className="card incidents-section">
+              <div className="section-toolbar">
+                <h3>Dogodki merilnika m{activeId} <span className="count-badge">{incTotal}</span></h3>
+                <div className="toolbar-controls">
+                  <div className="date-range">
+                    <label className="date-label">Od</label>
+                    <input type="date" className="date-input" min="2025-03-01" max="2025-09-30" value={dateFrom}
+                      onFocus={e => { if (!dateFrom) e.target.value = '2025-03-01' }}
+                      onBlur={e => { if (!dateFrom) e.target.value = '' }}
+                      onChange={e => { setDateFrom(e.target.value); setIncPage(0) }} />
+                    <label className="date-label">Do</label>
+                    <input type="date" className="date-input" min="2025-03-01" max="2025-09-30" value={dateTo}
+                      onFocus={e => { if (!dateTo) e.target.value = '2025-09-30' }}
+                      onBlur={e => { if (!dateTo) e.target.value = '' }}
+                      onChange={e => { setDateTo(e.target.value); setIncPage(0) }} />
+                    {(dateFrom || dateTo) && <button className="date-clear" onClick={() => { setDateFrom(''); setDateTo(''); setIncPage(0) }}>&times;</button>}
+                  </div>
+                  <div className="filter-pills">
+                    {(['all', 'outage', 'comms', 'other'] as const).map(k => (
+                      <button key={k} className={`pill ${kindFilter === k ? 'pill-active' : ''} pill-${k}`}
+                        onClick={() => { setKindFilter(k); setIncPage(0) }}>
+                        {k === 'all' ? 'Vsi' : k === 'outage' ? 'Izpadi' : k === 'comms' ? 'Komunikacija' : 'Druge'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div className="table-wrapper">
+                <table>
+                  <thead><tr><th>Vrsta</th><th>Začetek</th><th>Konec</th><th>Trajanje</th><th>Zaupanje</th><th>Sočasnost</th></tr></thead>
+                  <tbody>
+                    {incidents.map(inc => (
+                      <tr key={inc.id}>
+                        <td><span className={`badge-kind ${inc.kind === 'outage' ? 'badge-outage' : inc.kind === 'comms' ? 'badge-comms' : inc.kind === 'dead_meter' ? 'badge-dead' : 'badge-other'}`}>{KIND_LABEL[inc.kind] ?? inc.kind}</span></td>
+                        <td className="td-mono">{new Date(inc.start_ts).toLocaleString('sl-SI')}</td>
+                        <td className="td-mono">{new Date(inc.end_ts).toLocaleString('sl-SI')}</td>
+                        <td><span className="dur-pill">{inc.duration_hours} h</span></td>
+                        <td>
+                          <div className="conf-wrap" data-tip={`${(inc.confidence * 100).toFixed(1)}%`}>
+                            <div className="conf-bar"><div className="conf-fill" style={{ width: `${inc.confidence * 100}%` }} /></div>
+                          </div>
+                        </td>
+                        <td>{(inc.peak_grid_fraction * 100).toFixed(1)}%</td>
+                      </tr>
+                    ))}
+                    {incidents.length === 0 && <tr><td colSpan={6} className="empty-row">Ni dogodkov.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              <div className="table-footer">
+                <span className="results-info">Prikazanih {incTotal === 0 ? 0 : Math.min(incPage * DETAIL_PAGE_SIZE + 1, incTotal)}–{Math.min((incPage + 1) * DETAIL_PAGE_SIZE, incTotal)} od {incTotal}</span>
+                <Pagination page={incPage} totalPages={incTotalPages} onPage={p => setIncPage(p)} />
+              </div>
+            </div>
+          </>
+        )}
+
+        {!loading && s && s.n_readings === 0 && <div className="card"><p className="empty-text">Merilnik m{activeId} ni bil najden.</p></div>}
+      </div>
+    </div>
+  )
+}
+
 /* ---------- pagination ---------- */
 function Pagination({ page, totalPages, onPage }: { page: number; totalPages: number; onPage: (p: number) => void }) {
   if (totalPages <= 1) return null
@@ -221,6 +532,7 @@ export default function App() {
   const [dateTo, setDateTo] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [activeSection, setActiveSection] = useState<string>('pregled')
+  const [detailMeterId, setDetailMeterId] = useState<string | null>(null)
 
   useEffect(() => {
     if (!loaded) return
@@ -308,6 +620,34 @@ export default function App() {
     { label: 'Prizadetih', value: totalAffected, dec: 0, unit: 'merilnikov z anomalijo', accent: false, icon: Icons.alert },
     { label: 'Dogodkov', value: cls.total, dec: 0, unit: 'zaznanih skupaj', accent: false, icon: Icons.clipboard },
   ] : []
+
+  if (detailMeterId !== null) {
+    return (
+      <div className="app">
+        <div className="bg-layer" aria-hidden="true">
+          <div className="side-panel side-left">
+            <div className="power-line pl-1"><div className="pl-wire" /><div className="pl-pulse pp-1" /><div className="pl-pulse pp-2" /></div>
+          </div>
+          <div className="side-panel side-right">
+            <div className="power-line pl-3"><div className="pl-wire" /><div className="pl-pulse pp-6" /><div className="pl-pulse pp-7" /></div>
+          </div>
+        </div>
+        <header className="header">
+          <div className="header-brand">
+            <img src="/logo.png" alt="Elektro Maribor" className="logo" />
+            <div>
+              <h1>Analiza izpadov NN omrezja</h1>
+              <p className="subtitle">Samodejno zaznavanje motenj v elektrodistribucijskem omrezju</p>
+            </div>
+          </div>
+        </header>
+        <main className="main">
+          <MeterDetailPage initialId={detailMeterId} onBack={() => setDetailMeterId(null)} />
+        </main>
+        <footer className="footer"><span>Elektro Maribor d.d. · Hackathon 2026</span><a href={`${API}/docs`} target="_blank" rel="noreferrer">API dokumentacija</a></footer>
+      </div>
+    )
+  }
 
   return (
     <div className="app">
@@ -438,7 +778,7 @@ export default function App() {
                       {m.n_comms > 0 && <span className="badge-comms">{m.n_comms} kom.</span>}
                       {m.n_other > 0 && <span className="badge-other">{m.n_other} dr.</span>}
                     </div>
-                    <button className="meter-detail-btn" onClick={() => { setIncidentSearch(m.meter_id); setKindFilter('all'); setPage(0) }} title="Prikazi dogodke">→</button>
+                    <button className="meter-detail-btn" onClick={() => setDetailMeterId(m.meter_id)} title="Analiza merilnika">→</button>
                   </div>
                 ))}
                 {topMeters.length === 0 && <p className="empty-text">Ni zadetkov.</p>}

@@ -64,3 +64,26 @@ class IncidentItem(BaseModel):
 class IncidentsResponse(BaseModel):
     items: list[IncidentItem]
     total: int
+
+
+class HourlyReading(BaseModel):
+    ts: datetime
+    value: float
+    anomaly: int
+    kind: str
+    confidence: float
+
+
+class MeterStats(BaseModel):
+    meter_id: str
+    n_readings: int
+    n_zero: int
+    avg_nonzero: float
+    max_value: float
+    n_anomaly_hours: int
+    anomaly_pct: float
+
+
+class MeterDetailResponse(BaseModel):
+    stats: MeterStats
+    readings: list[HourlyReading]

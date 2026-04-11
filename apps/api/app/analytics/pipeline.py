@@ -1,8 +1,10 @@
 """End-to-end analysis pipeline: load → features → train → predict → incidents → KPI."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
+
+import pandas as pd
 
 from ..settings import settings
 from .csv_load import load_dataset
@@ -20,6 +22,7 @@ class AnalysisResult:
     model_metrics: ModelMetrics
     incidents: list[IncidentSegment]
     message: str
+    readings_df: pd.DataFrame = field(default_factory=pd.DataFrame)
 
 
 # ---- in-memory cache (single-user hackathon app) ----
@@ -71,6 +74,24 @@ def run_full_analysis(dataset: DatasetName) -> AnalysisResult:
         grid_threshold=settings.grid_outage_min_fraction,
     )
 
+    # 4b. Tag each row with its incident kind for per-meter detail endpoint
+    inc_df = inc_df.copy()
+    inc_df["anomaly"] = predictions.astype(int)
+    inc_df["confidence"] = probabilities
+
+    # build a lookup: (meter_id, ts) → incident kind
+    kind_map: dict[tuple, str] = {}
+    for seg in incidents:
+        cur = seg.start_ts
+        from datetime import timedelta
+        while cur <= seg.end_ts:
+            kind_map[(seg.meter_id, pd.Timestamp(cur))] = seg.kind
+            cur += timedelta(hours=1)
+
+    inc_df["kind"] = inc_df.apply(
+        lambda r: kind_map.get((str(r["meter_id"]), r["ts"]), "normal"), axis=1
+    )
+
     # 5. KPI
     kpi = compute_kpi(incidents, n_meters)
 
@@ -88,6 +109,7 @@ def run_full_analysis(dataset: DatasetName) -> AnalysisResult:
         model_metrics=metrics,
         incidents=incidents,
         message=msg,
+        readings_df=inc_df,
     )
     set_cached(result)
     return result

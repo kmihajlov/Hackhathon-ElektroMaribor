@@ -10,9 +10,12 @@ from .analytics.pipeline import get_cached, run_full_analysis
 from .models import (
     ClassificationResponse,
     HealthResponse,
+    HourlyReading,
     IncidentItem,
     IncidentsResponse,
     KPIResponse,
+    MeterDetailResponse,
+    MeterStats,
     MeterSummaryItem,
     MetersResponse,
     ModelMetricsResponse,
@@ -158,3 +161,48 @@ def list_incidents(
         for inc in page
     ]
     return IncidentsResponse(items=items, total=total)
+
+
+@app.get("/meter/{meter_id}/detail", response_model=MeterDetailResponse)
+def meter_detail(meter_id: str):
+    c = get_cached()
+    if not c or c.readings_df.empty:
+        return MeterDetailResponse(stats=MeterStats(
+            meter_id=meter_id, n_readings=0, n_zero=0, avg_nonzero=0.0,
+            max_value=0.0, n_anomaly_hours=0, anomaly_pct=0.0,
+        ), readings=[])
+
+    df = c.readings_df
+    mdf = df[df["meter_id"].astype(str) == meter_id].sort_values("ts")
+    if mdf.empty:
+        return MeterDetailResponse(stats=MeterStats(
+            meter_id=meter_id, n_readings=0, n_zero=0, avg_nonzero=0.0,
+            max_value=0.0, n_anomaly_hours=0, anomaly_pct=0.0,
+        ), readings=[])
+
+    vals = mdf["value"]
+    nonzero = vals[vals > 0]
+    n_anom = int(mdf["anomaly"].sum())
+
+    stats = MeterStats(
+        meter_id=meter_id,
+        n_readings=len(mdf),
+        n_zero=int((vals == 0).sum()),
+        avg_nonzero=float(nonzero.mean()) if len(nonzero) > 0 else 0.0,
+        max_value=float(vals.max()),
+        n_anomaly_hours=n_anom,
+        anomaly_pct=round(n_anom / len(mdf) * 100, 1) if len(mdf) > 0 else 0.0,
+    )
+
+    readings = [
+        HourlyReading(
+            ts=row["ts"].to_pydatetime(),
+            value=float(row["value"]),
+            anomaly=int(row["anomaly"]),
+            kind=str(row["kind"]),
+            confidence=float(row["confidence"]),
+        )
+        for _, row in mdf.iterrows()
+    ]
+
+    return MeterDetailResponse(stats=stats, readings=readings)

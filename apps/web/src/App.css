@@ -331,3 +331,70 @@ tbody tr:last-child td { border-bottom:none }
   .cls-cards{flex-direction:column} .cls-divider{width:100%;height:1px;margin:0}
   .nav-link{padding:5px 10px;font-size:.74rem}
 }
+
+/* ---- Per-meter detail section ---- */
+.meter-detail-section { display:flex; flex-direction:column; gap:20px }
+.md-search-row { display:flex; gap:10px; align-items:flex-start }
+.md-autocomplete { position:relative; flex:1; max-width:360px }
+.md-input { width:100%; padding:10px 14px; border:1.5px solid var(--border); border-radius:10px; font-size:.9rem; outline:none; transition:border .2s }
+.md-input:focus { border-color:var(--primary) }
+.md-dropdown { position:absolute; top:calc(100% + 4px); left:0; right:0; background:#fff; border:1.5px solid var(--border); border-radius:10px; box-shadow:0 4px 16px rgba(0,0,0,.08); z-index:20; overflow:hidden }
+.md-option { width:100%; text-align:left; padding:9px 14px; border:none; background:none; font-size:.88rem; cursor:pointer; color:var(--text); transition:background .12s }
+.md-option:hover { background:var(--primary-light) }
+.md-btn { padding:10px 22px; background:var(--primary); color:#fff; border:none; border-radius:10px; font-size:.9rem; font-weight:600; cursor:pointer; transition:background .2s; white-space:nowrap }
+.md-btn:hover:not(:disabled) { background:var(--primary-dark) }
+.md-btn:disabled { opacity:.4; cursor:not-allowed }
+.md-stats { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px }
+.md-stat { background:var(--surface); border-radius:12px; padding:14px 16px; display:flex; flex-direction:column; gap:4px }
+.md-stat.accent { background:var(--primary-light) }
+.md-stat-val { font-size:1.4rem; font-weight:800; color:var(--text) }
+.md-stat.accent .md-stat-val { color:var(--primary) }
+.md-stat-lbl { font-size:.76rem; color:var(--text-secondary) }
+.md-subtitle { font-size:.92rem; font-weight:700; color:var(--text); margin:0 }
+
+/* ---- Heatmap ---- */
+.heatmap-wrap { overflow-x:auto }
+.heatmap-hours { display:flex; align-items:center; padding-bottom:2px }
+.heatmap-corner { width:48px; flex-shrink:0 }
+.heatmap-h-label { width:26px; font-size:.6rem; color:var(--text-secondary); text-align:center; flex-shrink:0 }
+.heatmap-row { display:flex; align-items:center; gap:0 }
+.heatmap-day-label { width:48px; font-size:.68rem; color:var(--text-secondary); flex-shrink:0; text-align:right; padding-right:6px }
+.heatmap-cell { width:26px; height:20px; flex-shrink:0; cursor:default; border:0.5px solid rgba(255,255,255,0.4); transition:opacity .1s }
+.heatmap-cell:hover { opacity:.75 }
+.heatmap-legend { display:flex; gap:14px; flex-wrap:wrap; margin-top:10px; font-size:.75rem; color:var(--text-secondary) }
+.heatmap-legend span { display:flex; align-items:center; gap:5px }
+.hm-dot { width:12px; height:12px; border-radius:2px; flex-shrink:0 }
+
+/* ---- Anomaly table in meter detail ---- */
+.md-anom-table-wrap { overflow-x:auto; border-radius:10px; border:1px solid var(--border) }
+
+/* ---- Detail page layout ---- */
+.detail-page { display:flex; flex-direction:column; gap:0 }
+.detail-page-header {
+  display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+  background:#fff; border-radius:14px; padding:16px 20px;
+  box-shadow:0 1px 4px rgba(0,0,0,.06); margin-bottom:20px;
+}
+.detail-page-header h2 { font-size:1.1rem; font-weight:800; color:var(--text); margin:0; flex:1; white-space:nowrap }
+.detail-page-body { display:flex; flex-direction:column; gap:20px }
+.back-btn {
+  display:flex; align-items:center; gap:6px; padding:8px 16px;
+  border:1.5px solid var(--border); border-radius:10px; background:#fff;
+  font-size:.85rem; font-weight:600; color:var(--text-secondary);
+  cursor:pointer; transition:all .2s; white-space:nowrap; flex-shrink:0;
+}
+.back-btn:hover { border-color:var(--primary); color:var(--primary) }
+.md-page-search { flex:1; max-width:280px }
+.md-loading { display:flex; justify-content:center; padding:60px }
+.heatmap-scroll { max-height:420px; overflow-y:auto; overflow-x:auto; border:1px solid var(--border); border-radius:10px; padding:10px }
+
+/* ---- Heatmap + pie layout ---- */
+.heatmap-pie-row { display:flex; gap:20px; align-items:stretch }
+.heatmap-pie-row .heatmap-scroll { flex:0 0 65%; min-width:0 }
+.pie-wrap { flex:1; display:flex; align-items:center; justify-content:center }
+.pie-container { width:100%; display:flex; align-items:center; justify-content:center }
+.pie-svg { width:100%; max-width:300px; height:auto; flex-shrink:0; filter:drop-shadow(0 2px 8px rgba(0,0,0,.10)) }
+.pie-svg path { cursor:pointer; transition:opacity .15s }
+.pie-svg path:hover { opacity:.78 }
+.heatmap-legend-fixed { display:flex; gap:18px; flex-wrap:wrap; justify-content:center; padding-top:14px; border-top:1px solid var(--border); margin-top:14px; font-size:.78rem; color:var(--text-secondary) }
+.heatmap-legend-fixed span { display:flex; align-items:center; gap:6px }
