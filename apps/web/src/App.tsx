@@ -217,6 +217,8 @@ export default function App() {
   const [kindFilter, setKindFilter] = useState('all')
   const [meterSearch, setMeterSearch] = useState('')
   const [incidentSearch, setIncidentSearch] = useState('')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [activeSection, setActiveSection] = useState<string>('pregled')
 
@@ -267,14 +269,18 @@ export default function App() {
     return () => { cancelled = true; clearInterval(interval) }
   }, [])
 
-  const fetchIncidents = useCallback(async (k: string, p: number, m?: string) => {
+  const fetchIncidents = useCallback(async (k: string, p: number, m?: string, df?: string, dt?: string) => {
     const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(p * PAGE_SIZE) })
     if (k !== 'all') params.set('kind', k)
     if (m) params.set('meter', m)
+    if (df) params.set('date_from', df)
+    if (dt) params.set('date_to', dt)
     try { const j = await (await fetch(`${API}/incidents?${params}`)).json(); setIncidents(j.items); setTotal(j.total) } catch {}
   }, [])
 
-  useEffect(() => { if (loaded) fetchIncidents(kindFilter, page, incidentSearch || undefined) }, [loaded, kindFilter, page, incidentSearch, fetchIncidents])
+  useEffect(() => {
+    if (loaded) fetchIncidents(kindFilter, page, incidentSearch || undefined, dateFrom || undefined, dateTo || undefined)
+  }, [loaded, kindFilter, page, incidentSearch, dateFrom, dateTo, fetchIncidents])
 
   const kpi = summary?.kpi
   const cls = summary?.classification
@@ -437,6 +443,19 @@ export default function App() {
                     <svg className="search-icon" width="16" height="16" viewBox="0 0 16 16"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" strokeWidth="1.5"/><path d="M11 11l3.5 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
                     <input type="text" placeholder="Iskanje po merilniku …" value={incidentSearch} onChange={e => { setIncidentSearch(e.target.value); setPage(0) }} />
                     {incidentSearch && <button className="search-clear" onClick={() => { setIncidentSearch(''); setPage(0) }}>&times;</button>}
+                  </div>
+                  <div className="date-range">
+                    <label className="date-label">Od</label>
+                    <input type="date" className="date-input" min="2025-03-01" max="2025-09-30" value={dateFrom}
+                      onFocus={e => { if (!dateFrom) e.target.value = '2025-03-01' }}
+                      onBlur={e => { if (!dateFrom) e.target.value = '' }}
+                      onChange={e => { setDateFrom(e.target.value); setPage(0) }} />
+                    <label className="date-label">Do</label>
+                    <input type="date" className="date-input" min="2025-03-01" max="2025-09-30" value={dateTo}
+                      onFocus={e => { if (!dateTo) e.target.value = '2025-09-30' }}
+                      onBlur={e => { if (!dateTo) e.target.value = '' }}
+                      onChange={e => { setDateTo(e.target.value); setPage(0) }} />
+                    {(dateFrom || dateTo) && <button className="date-clear" onClick={() => { setDateFrom(''); setDateTo(''); setPage(0) }}>&times;</button>}
                   </div>
                   <div className="filter-pills">
                     {(['all', 'outage', 'comms', 'other'] as const).map(k => (

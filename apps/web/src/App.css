@@ -198,6 +198,22 @@
 .search-clear { position:absolute; right:8px; background:none; border:none; font-size:1.1rem; color:var(--text-secondary); cursor:pointer; transition:color .15s }
 .search-clear:hover { color:var(--primary) }
 
+/* ---- Date range ---- */
+.date-range { display:flex; align-items:center; gap:6px }
+.date-label { font-size:.78rem; font-weight:600; color:var(--text-secondary); white-space:nowrap }
+.date-input {
+  padding:7px 10px; border:1.5px solid var(--border); border-radius:10px;
+  font-size:.82rem; background:#fff; color:var(--text); font-family:inherit;
+  transition:border-color .2s,box-shadow .2s;
+}
+.date-input:focus { outline:none; border-color:var(--primary); box-shadow:0 0 0 3px rgba(211,47,47,.1) }
+.date-clear {
+  background:none; border:1.5px solid var(--border); border-radius:50%;
+  width:26px; height:26px; display:flex; align-items:center; justify-content:center;
+  font-size:1rem; color:var(--text-secondary); cursor:pointer; transition:all .15s;
+}
+.date-clear:hover { border-color:var(--primary); color:var(--primary) }
+
 /* ---- Filter pills ---- */
 .filter-pills { display:flex; gap:6px }
 .pill {

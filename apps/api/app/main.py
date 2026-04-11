@@ -1,6 +1,7 @@
 import threading
 from collections import defaultdict
 from contextlib import asynccontextmanager
+from datetime import datetime
 
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -119,6 +120,8 @@ def meters_summary():
 def list_incidents(
     kind: str | None = None,
     meter: str | None = None,
+    date_from: str | None = Query(None, description="Start date YYYY-MM-DD"),
+    date_to: str | None = Query(None, description="End date YYYY-MM-DD"),
     limit: int = Query(100, ge=1, le=5000),
     offset: int = Query(0, ge=0),
 ):
@@ -131,6 +134,12 @@ def list_incidents(
         incidents = [i for i in incidents if i.kind == kind]
     if meter:
         incidents = [i for i in incidents if i.meter_id == meter]
+    if date_from:
+        dt_from = datetime.strptime(date_from, "%Y-%m-%d")
+        incidents = [i for i in incidents if i.start_ts >= dt_from]
+    if date_to:
+        dt_to = datetime.strptime(date_to, "%Y-%m-%d").replace(hour=23, minute=59, second=59)
+        incidents = [i for i in incidents if i.start_ts <= dt_to]
 
     total = len(incidents)
     page = incidents[offset : offset + limit]

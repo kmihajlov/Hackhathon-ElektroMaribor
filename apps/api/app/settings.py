@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     app_name: str = "NN Outage Analyzer"
     cors_allow_origins: str = "http://localhost:5173"
     podatki_root: Path = Field(default_factory=_default_podatki)
-    data_year: int = 2026
+    data_year: int = 2025
     grid_outage_min_fraction: float = 0.08
 
 
