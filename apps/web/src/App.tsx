@@ -30,11 +30,19 @@ const Icon = ({ d, ...p }: { d: string } & React.SVGProps<SVGSVGElement>) => (
   </svg>
 )
 const Icons = {
+  /* main KPI cards */
   clock: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>,
   zap: <Icon d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />,
   barChart: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>,
   alert: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>,
   clipboard: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>,
+  /* meter detail stat cards — unique per metric */
+  database: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>,
+  activity: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>,
+  trendUp: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>,
+  powerOff: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18.36 6.64a9 9 0 11-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>,
+  shieldAlert: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>,
+  percent: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>,
 }
 
 /* ---------- animated number ---------- */
@@ -212,6 +220,8 @@ const KIND_LABEL: Record<string, string> = {
 
 /* ---------- SVG pie chart ---------- */
 function PieChart({ readings }: { readings: HourlyReading[] }) {
+  const [hover, setHover] = useState<{ label: string; value: number; pct: number; x: number; y: number } | null>(null)
+
   const slices = useMemo(() => {
     let normal = 0, outage = 0, comms = 0, other = 0
     const days = new Set<string>()
@@ -234,7 +244,7 @@ function PieChart({ readings }: { readings: HourlyReading[] }) {
     ].map(s => ({ ...s, pct: s.value / total }))
   }, [readings])
 
-  const cx = 100, cy = 100, r = 92, holeR = 38
+  const cx = 100, cy = 100, r = 92, holeR = 38, labelR = 62
   let angle = -Math.PI / 2
   const paths = slices.map(s => {
     const start = angle
@@ -249,19 +259,27 @@ function PieChart({ readings }: { readings: HourlyReading[] }) {
       d: `M${cx},${cy} L${x1},${y1} A${r},${r} 0 ${large},1 ${x2},${y2} Z`,
       color: s.color, label: s.label,
       value: s.value, pct: s.pct, mid,
+      tx: cx + labelR * Math.cos(mid), ty: cy + labelR * Math.sin(mid),
     }
   })
 
   return (
     <div className="pie-wrap">
       <div className="pie-container">
-        <svg viewBox="0 0 200 200" className="pie-svg">
+        <svg viewBox="0 0 200 200" className="pie-svg"
+          onMouseLeave={() => setHover(null)}>
           {paths.map((p, i) => p && (
-            <path key={i} d={p.d} fill={p.color} stroke="#fff" strokeWidth="2">
-              <title>{p.label}: {p.value} ur ({(p.pct * 100).toFixed(1)}%)</title>
-            </path>
+            <path key={i} d={p.d} fill={p.color} stroke="#fff" strokeWidth="2"
+              onMouseEnter={() => setHover({ label: p.label, value: p.value, pct: p.pct, x: p.tx, y: p.ty })} />
           ))}
           <circle cx={cx} cy={cy} r={holeR} fill="#fff" />
+          {hover && hover.pct > 0 && (
+            <g className="pie-tooltip-g" style={{ pointerEvents: 'none' }}>
+              <rect x={hover.x - 44} y={hover.y - 22} width="88" height="32" rx="6" fill="#1A1A2E" opacity=".92" />
+              <text x={hover.x} y={hover.y - 3} textAnchor="middle" fill="#fff" fontSize="8.5" fontWeight="700">{hover.label}</text>
+              <text x={hover.x} y={hover.y + 7} textAnchor="middle" fill="rgba(255,255,255,.8)" fontSize="7.5">{hover.value} ur · {(hover.pct * 100).toFixed(1)}%</text>
+            </g>
+          )}
         </svg>
       </div>
     </div>
@@ -275,7 +293,7 @@ function MeterHeatmap({ readings }: { readings: HourlyReading[] }) {
     for (const r of readings) {
       const d = r.ts.slice(0, 10)
       if (!map.has(d)) map.set(d, Array(24).fill(null))
-      const h = new Date(r.ts).getHours()
+      const h = parseInt(r.ts.slice(11, 13), 10)
       map.get(d)![h] = r
     }
     return [...map.entries()].sort(([a], [b]) => a.localeCompare(b))
@@ -323,7 +341,7 @@ function MeterDetailPage({ initialId, onBack }: { initialId: string; onBack: () 
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
 
-  const fetchInc = async (id: string, p: number, kind: string, df: string, dt: string) => {
+  const fetchInc = useCallback(async (id: string, p: number, kind: string, df: string, dt: string) => {
     const params = new URLSearchParams({ meter: id, limit: String(DETAIL_PAGE_SIZE), offset: String(p * DETAIL_PAGE_SIZE) })
     if (kind !== 'all') params.set('kind', kind)
     if (df) params.set('date_from', df)
@@ -333,9 +351,9 @@ function MeterDetailPage({ initialId, onBack }: { initialId: string; onBack: () 
       setIncidents(res.items)
       setIncTotal(res.total)
     } catch { /* ignore */ }
-  }
+  }, [])
 
-  const loadMeter = async (id: string) => {
+  const loadMeter = useCallback(async (id: string) => {
     if (!id) return
     setLoading(true)
     setDetail(null)
@@ -345,22 +363,24 @@ function MeterDetailPage({ initialId, onBack }: { initialId: string; onBack: () 
     setDateFrom('')
     setDateTo('')
     try {
-      const [detailRes] = await Promise.all([
-        fetch(`${API}/meter/${id}/detail`).then(r => r.json()),
-      ])
+      const detailRes = await fetch(`${API}/meter/${id}/detail`).then(r => r.json())
       setDetail(detailRes)
       setActiveId(id)
       await fetchInc(id, 0, 'all', '', '')
     } catch { /* ignore */ }
     setLoading(false)
-  }
+  }, [fetchInc])
 
-  useEffect(() => { void loadMeter(initialId) }, [initialId])
+  useEffect(() => {
+    const t = setTimeout(() => { void loadMeter(initialId) }, 0)
+    return () => clearTimeout(t)
+  }, [initialId, loadMeter])
 
   useEffect(() => {
     if (!activeId) return
-    void fetchInc(activeId, incPage, kindFilter, dateFrom, dateTo)
-  }, [incPage, kindFilter, dateFrom, dateTo])
+    const t = setTimeout(() => { void fetchInc(activeId, incPage, kindFilter, dateFrom, dateTo) }, 0)
+    return () => clearTimeout(t)
+  }, [activeId, incPage, kindFilter, dateFrom, dateTo, fetchInc])
 
   const handleSearch = () => {
     const id = searchInput.trim().replace(/^m/i, '')
@@ -372,12 +392,12 @@ function MeterDetailPage({ initialId, onBack }: { initialId: string; onBack: () 
   const incTotalPages = Math.ceil(incTotal / DETAIL_PAGE_SIZE)
 
   const statCards = s ? [
-    { label: 'Vseh meritev', value: s.n_readings, unit: 'ur podatkov', dec: 0, accent: false, icon: Icons.barChart },
-    { label: 'Povp. meritev', value: s.avg_nonzero, unit: 'W (brez ničel)', dec: 1, accent: false, icon: Icons.zap },
-    { label: 'Največja meritev', value: s.max_value, unit: 'W', dec: 1, accent: false, icon: Icons.clock },
-    { label: 'Ur z vrednostjo 0', value: s.n_zero, unit: 'ur brez meritve', dec: 0, accent: false, icon: Icons.alert },
-    { label: 'Anomalnih ur', value: s.n_anomaly_hours, unit: 'ur z anomalijo', dec: 0, accent: true, icon: Icons.clipboard },
-    { label: 'Delež anomalij', value: s.anomaly_pct, unit: '% vseh meritev', dec: 1, accent: true, icon: Icons.alert },
+    { label: 'Vseh meritev', value: s.n_readings, unit: 'ur podatkov', dec: 0, accent: false, icon: Icons.database },
+    { label: 'Povp. meritev', value: s.avg_nonzero, unit: 'W (brez ničel)', dec: 1, accent: false, icon: Icons.activity },
+    { label: 'Največja meritev', value: s.max_value, unit: 'W', dec: 1, accent: false, icon: Icons.trendUp },
+    { label: 'Ur z vrednostjo 0', value: s.n_zero, unit: 'ur brez meritve', dec: 0, accent: false, icon: Icons.powerOff },
+    { label: 'Anomalnih ur', value: s.n_anomaly_hours, unit: 'ur z anomalijo', dec: 0, accent: true, icon: Icons.shieldAlert },
+    { label: 'Delež anomalij', value: s.anomaly_pct, unit: '% vseh meritev', dec: 1, accent: true, icon: Icons.percent },
   ] : []
 
   return (
@@ -522,6 +542,7 @@ function Pagination({ page, totalPages, onPage }: { page: number; totalPages: nu
 export default function App() {
   const [summary, setSummary] = useState<Summary | null>(null)
   const [meters, setMeters] = useState<MeterItem[]>([])
+  const [cleanMeters, setCleanMeters] = useState<string[]>([])
   const [incidents, setIncidents] = useState<Incident[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(0)
@@ -533,6 +554,7 @@ export default function App() {
   const [loaded, setLoaded] = useState(false)
   const [activeSection, setActiveSection] = useState<string>('pregled')
   const [detailMeterId, setDetailMeterId] = useState<string | null>(null)
+  const [showClean, setShowClean] = useState(false)
 
   useEffect(() => {
     if (!loaded) return
@@ -571,7 +593,7 @@ export default function App() {
             fetch(`${API}/meters`).then(r => r.json()),
             fetch(`${API}/incidents?limit=${PAGE_SIZE}`).then(r => r.json()),
           ])
-          if (!cancelled) { setMeters(mR.items); setIncidents(iR.items); setTotal(iR.total); setLoaded(true) }
+          if (!cancelled) { setMeters(mR.items); setCleanMeters(mR.clean_meters ?? []); setIncidents(iR.items); setTotal(iR.total); setLoaded(true) }
         }
       } catch {
         /* omrežje / API ni na voljo med čakanjem */
@@ -783,6 +805,22 @@ export default function App() {
                 ))}
                 {topMeters.length === 0 && <p className="empty-text">Ni zadetkov.</p>}
               </div>
+              {cleanMeters.length > 0 && (
+                <div className="clean-meters-section">
+                  <button className="clean-toggle" onClick={() => setShowClean(!showClean)}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                    Merilniki brez motenj <span className="count-badge">{cleanMeters.length}</span>
+                    <svg className={`chevron ${showClean ? 'chevron-open' : ''}`} width="14" height="14" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                  </button>
+                  {showClean && (
+                    <div className="clean-grid">
+                      {cleanMeters.map(id => (
+                        <span key={id} className="clean-chip" onClick={() => setDetailMeterId(id)} title="Analiza merilnika">m{id}</span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
 
             {/* ---- Incidents ---- */}
@@ -848,7 +886,7 @@ export default function App() {
           </>
         )}
       </main>
-      <footer className="footer"><span>Elektro Maribor d.d. · Hackathon 2026</span><a href={`${API}/docs`} target="_blank" rel="noreferrer">API dokumentacija</a></footer>
+      <footer className="footer"><span>Elektro Maribor d.d. · Hackathon 2025</span><a href={`${API}/docs`} target="_blank" rel="noreferrer">API dokumentacija</a></footer>
     </div>
   )
 }

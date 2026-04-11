@@ -116,7 +116,12 @@ def meters_summary():
         for mid, d in agg.items()
     ]
     items.sort(key=lambda x: -x.total_hours)
-    return MetersResponse(items=items)
+
+    affected_ids = set(agg.keys())
+    all_ids = sorted(c.readings_df["meter_id"].astype(str).unique())
+    clean = [mid for mid in all_ids if mid not in affected_ids]
+
+    return MetersResponse(items=items, clean_meters=clean)
 
 
 @app.get("/incidents", response_model=IncidentsResponse)

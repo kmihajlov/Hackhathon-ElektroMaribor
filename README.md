@@ -35,8 +35,10 @@ Namestitev odvisnosti in zagon:
 
 ```bash
 pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+python -m uvicorn app.main:app --reload --port 8000
 ```
+
+Zagon mora biti iz mape `apps/api` (kjer je paket `app`). Ce v PowerShellu vids `uvicorn is not recognized`, aktiviraj `.venv` ali uporabi zgornji ukaz z `python -m` (ne samega `uvicorn`).
 
 Ob zagonu se samodejno pozene analiza (ucenje modela + napoved). To traja ~30 sekund.
 

@@ -48,6 +48,7 @@ class MeterSummaryItem(BaseModel):
 
 class MetersResponse(BaseModel):
     items: list[MeterSummaryItem]
+    clean_meters: list[str] = []
 
 
 class IncidentItem(BaseModel):
