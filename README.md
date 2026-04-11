@@ -1,59 +1,87 @@
-# NN Outage Analyzer (Web + API)
+# Analiza izpadov NN omrezja
 
-Spletna aplikacija za analizo zgodovinskih števčnih podatkov, zaznavanje izpadov/anomalij in izračun SAIDI/SAIFI.
+Spletna aplikacija za analizo zgodovinskih stevčnih podatkov pametnih merilnikov, zaznavanje anomalij in izpadov v nizkonapetostnem omrezju ter izracun kazalnikov zanesljivosti SAIDI/SAIFI.
 
-## Prerequisites
+## Zahteve
 
-- Docker Desktop
-- Node.js (LTS)
 - Python 3.11+
+- Node.js 20+ (LTS)
 
-## Quick start (dev)
+## Namestitev projekta
 
-1. Start infrastructure (Postgres + Redis):
-
-```bash
-docker compose up -d
-```
-
-2. Start API:
+### 1. Backend (API)
 
 ```bash
 cd apps/api
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+```
+
+Aktivacija virtualnega okolja:
+
+- **Windows (PowerShell)**:
+  ```bash
+  .\.venv\Scripts\Activate.ps1
+  ```
+- **Windows (CMD)**:
+  ```bash
+  .\.venv\Scripts\activate.bat
+  ```
+- **Linux / macOS**:
+  ```bash
+  source .venv/bin/activate
+  ```
+
+Namestitev odvisnosti in zagon:
+
+```bash
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
-3. Start Web:
+Ob zagonu se samodejno pozene analiza (ucenje modela + napoved). To traja ~30 sekund.
+
+### 2. Frontend (Web)
 
 ```bash
 cd apps/web
 npm install
-npm run dev
+npm run dev -- --port 5173
 ```
 
-## URLs
+## Uporaba
 
-- Web: `http://localhost:5173`
-- API (OpenAPI docs): `http://localhost:8000/docs`
+Ko se oba streznika zazeneta, odprite brauzalnik na:
+
+- **Aplikacija**: [http://localhost:5173](http://localhost:5173)
+- **API dokumentacija (OpenAPI)**: [http://localhost:8000/docs](http://localhost:8000/docs)
+
+Spletna stran samodejno preveri stanje analize in prikaze rezultate, ko je model pripravljen.
 
 ## Podatki (`podatki/`)
 
-- **`ovrednoteni_podatki/`** — CSV z oznako anomalije (stolpec `0` / `1`; **1 = anomalija**). Namen: razumevanje in učenje modela.
-- **`vsi_podatki/`** — isti format brez zadnjega stolpca; to je glavni nabor za napoved.
+- **`ovrednoteni_podatki/`** — CSV z oznako anomalije (stolpec `0` / `1`; 1 = anomalija). Uporablja se za ucenje modela.
+- **`vsi_podatki/`** — isti format brez zadnjega stolpca; to je ciljni nabor za napoved.
 
-Vrstica CSV: `meter_id,DD.MM HH:MM,vrednost[,anomalija]`.
+Format vrstice: `meter_id, DD.MM HH:MM, vrednost [, anomalija]`
 
-### API (po zagonu strežnika)
+## API koncne tocke
 
 | Metoda | Pot | Opis |
 |--------|-----|------|
-| POST | `/analysis/run?dataset=vsi_podatki` | Naloži CSV, uči RF na `ovrednoteni_podatki`, napove segmente, izračuna SAIDI/SAIFI za `outage` |
-| GET | `/analysis/status` | Zadnji KPI in sporočilo |
-| GET | `/incidents?kind=outage` | Segmenti (omejitev 500) |
-| GET | `/reference/incidents` | Samo združene oznake iz `ovrednoteni_podatki` (brez ML) |
+| GET | `/health` | Preverjanje delovanja streznika |
+| GET | `/summary` | KPI, metrike modela, klasifikacija (polja ali `ready: false` ce analiza se poteka) |
+| GET | `/meters` | Povzetek anomalij po merilnikih, razvrsceno po skupnih urah |
+| GET | `/incidents?kind=outage&meter=42&limit=30&offset=0` | Paginirani dogodki z opcijskimi filtri |
 
-Prag **outage vs comms**: delež merilnikov z napovedano anomalijo v isti uri (`GRID_OUTAGE_MIN_FRACTION` v `.env`).
+## Klasifikacija dogodkov
 
+| Vrsta | Logika |
+|-------|--------|
+| **Izpad omrezja** (`outage`) | >= 8% merilnikov kaze anomalijo v isti uri |
+| **Komunikacijska napaka** (`comms`) | Izolirana anomalija z vecinoma nicelnimi vrednostmi |
+| **Druga anomalija** (`other`) | Izolirana anomalija z nenavadnimi, a nenicelnimi vrednostmi |
+
+## Tehnicni sklad
+
+- **Backend**: Python, FastAPI, scikit-learn (RandomForestClassifier), pandas, numpy
+- **Frontend**: React, TypeScript, Vite
