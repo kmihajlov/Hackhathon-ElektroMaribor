@@ -218,6 +218,146 @@ const KIND_LABEL: Record<string, string> = {
   dead_meter: 'Mrtvi merilnik',
 }
 
+/* ---------- daily timeline area chart ---------- */
+const MONTH_LABELS = ['Mar', 'Apr', 'Maj', 'Jun', 'Jul', 'Avg', 'Sep']
+const ANOMALY_BAND: Record<string, string> = {
+  outage: 'rgba(211,47,47,.18)',
+  comms: 'rgba(255,179,0,.18)',
+  other: 'rgba(126,87,194,.18)',
+}
+
+interface DayAgg { date: string; avg: number; kinds: Set<string> }
+
+function DailyTimeline({ readings }: { readings: HourlyReading[] }) {
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null)
+
+  const days: DayAgg[] = useMemo(() => {
+    const map = new Map<string, { sum: number; n: number; kinds: Set<string> }>()
+    for (const r of readings) {
+      const d = r.ts.slice(0, 10)
+      let entry = map.get(d)
+      if (!entry) { entry = { sum: 0, n: 0, kinds: new Set() }; map.set(d, entry) }
+      entry.sum += r.value
+      entry.n += 1
+      if (r.anomaly) entry.kinds.add(r.kind)
+    }
+    return [...map.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, e]) => ({ date, avg: e.n > 0 ? e.sum / e.n : 0, kinds: e.kinds }))
+  }, [readings])
+
+  if (days.length < 2) return null
+
+  const W = 900, H = 240, padL = 52, padR = 16, padT = 16, padB = 36
+  const chartW = W - padL - padR
+  const chartH = H - padT - padB
+  const maxY = Math.max(...days.map(d => d.avg), 1)
+  const barW = chartW / days.length
+
+  const toX = (i: number) => padL + i * barW + barW / 2
+  const toY = (v: number) => padT + chartH - (v / maxY) * chartH
+
+  const areaPath = days.map((d, i) => `${i === 0 ? 'M' : 'L'}${toX(i).toFixed(1)},${toY(d.avg).toFixed(1)}`).join(' ')
+  const fillPath = `${areaPath} L${toX(days.length - 1).toFixed(1)},${(padT + chartH).toFixed(1)} L${toX(0).toFixed(1)},${(padT + chartH).toFixed(1)} Z`
+
+  const yTicks = 5
+  const yStep = maxY / yTicks
+
+  const monthStarts: { label: string; x: number }[] = []
+  let prevMonth = ''
+  days.forEach((d, i) => {
+    const m = d.date.slice(5, 7)
+    if (m !== prevMonth) {
+      const mIdx = parseInt(m, 10) - 3
+      if (mIdx >= 0 && mIdx < MONTH_LABELS.length) {
+        monthStarts.push({ label: MONTH_LABELS[mIdx], x: toX(i) })
+      }
+      prevMonth = m
+    }
+  })
+
+  const hDay = hoverIdx !== null ? days[hoverIdx] : null
+
+  return (
+    <div className="timeline-card card fade-up">
+      <h3>Dnevni profil porabe</h3>
+      <div className="timeline-wrap">
+        <svg viewBox={`0 0 ${W} ${H}`} className="timeline-svg" onMouseLeave={() => setHoverIdx(null)}>
+          {/* anomaly band rects */}
+          {days.map((d, i) => {
+            if (d.kinds.size === 0) return null
+            const kind = d.kinds.has('outage') ? 'outage' : d.kinds.has('comms') ? 'comms' : 'other'
+            return <rect key={i} x={padL + i * barW} y={padT} width={barW} height={chartH} fill={ANOMALY_BAND[kind]} />
+          })}
+
+          {/* Y grid lines + labels */}
+          {Array.from({ length: yTicks + 1 }, (_, i) => {
+            const val = i * yStep
+            const y = toY(val)
+            return (
+              <g key={i}>
+                <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="var(--border)" strokeWidth="0.5" strokeDasharray={i === 0 ? 'none' : '4 3'} />
+                <text x={padL - 6} y={y + 3.5} textAnchor="end" fill="var(--text-secondary)" fontSize="9">{val >= 1000 ? `${(val / 1000).toFixed(1)}k` : val.toFixed(0)}</text>
+              </g>
+            )
+          })}
+
+          {/* area fill */}
+          <path d={fillPath} fill="url(#areaGrad)" />
+          {/* line */}
+          <path d={areaPath} fill="none" stroke="#43A047" strokeWidth="2" strokeLinejoin="round" />
+
+          {/* gradient def */}
+          <defs>
+            <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#66BB6A" stopOpacity="0.35" />
+              <stop offset="100%" stopColor="#66BB6A" stopOpacity="0.03" />
+            </linearGradient>
+          </defs>
+
+          {/* X axis month labels */}
+          {monthStarts.map(m => (
+            <text key={m.label} x={m.x} y={H - 6} fill="var(--text-secondary)" fontSize="10" fontWeight="600">{m.label}</text>
+          ))}
+
+          {/* invisible hover rects */}
+          {days.map((_, i) => (
+            <rect key={i} x={padL + i * barW} y={padT} width={barW} height={chartH} fill="transparent"
+              onMouseEnter={() => setHoverIdx(i)} />
+          ))}
+
+          {/* hover indicator */}
+          {hoverIdx !== null && (
+            <>
+              <line x1={toX(hoverIdx)} y1={padT} x2={toX(hoverIdx)} y2={padT + chartH} stroke="var(--text-secondary)" strokeWidth="1" strokeDasharray="4 2" />
+              <circle cx={toX(hoverIdx)} cy={toY(days[hoverIdx].avg)} r="4.5" fill="#43A047" stroke="#fff" strokeWidth="2" />
+            </>
+          )}
+        </svg>
+
+        {/* HTML tooltip */}
+        {hDay && hoverIdx !== null && (
+          <div className="tl-tooltip" style={{ left: `${(toX(hoverIdx) / W) * 100}%`, top: `${(toY(hDay.avg) / H) * 100 - 6}%` }}>
+            <strong>{hDay.date.slice(8, 10)}.{hDay.date.slice(5, 7)}.{hDay.date.slice(0, 4)}</strong>
+            <span>{hDay.avg.toFixed(1)} W povp.</span>
+            {hDay.kinds.size > 0 && (
+              <span className="tl-tip-kinds">
+                {[...hDay.kinds].map(k => KIND_LABEL[k] ?? k).join(', ')}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+      <div className="tl-legend">
+        <span><span className="hm-dot" style={{ background: 'rgba(211,47,47,.35)' }} /> Izpad</span>
+        <span><span className="hm-dot" style={{ background: 'rgba(255,179,0,.35)' }} /> Komunikacija</span>
+        <span><span className="hm-dot" style={{ background: 'rgba(126,87,194,.35)' }} /> Druge</span>
+        <span><span className="hm-dot" style={{ background: '#43A047', borderRadius: '50%' }} /> Poraba (W)</span>
+      </div>
+    </div>
+  )
+}
+
 /* ---------- SVG pie chart ---------- */
 function PieChart({ readings }: { readings: HourlyReading[] }) {
   const [hover, setHover] = useState<{ label: string; value: number; pct: number; x: number; y: number } | null>(null)
@@ -416,6 +556,12 @@ function MeterDetailPage({ initialId, onBack }: { initialId: string; onBack: () 
           {searchInput && <button className="search-clear" onClick={() => setSearchInput('')}>&times;</button>}
         </div>
         <button className="md-btn" onClick={handleSearch} disabled={loading}>{loading ? '…' : 'Išči'}</button>
+        {detail && detail.stats.n_readings > 0 && (
+          <a className="pdf-btn" href={`${API}/meter/${activeId}/report`} target="_blank" rel="noreferrer" title="Prenesi PDF poročilo">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 18 15 15"/></svg>
+            PDF Poročilo
+          </a>
+        )}
       </div>
 
       <div className="detail-page-body">
@@ -434,6 +580,8 @@ function MeterDetailPage({ initialId, onBack }: { initialId: string; onBack: () 
                 </div>
               ))}
             </section>
+
+            <DailyTimeline readings={readings} />
 
             <div className="card heatmap-card">
               <h3>Urni prikaz (vsak kvadrat = 1 ura)</h3>

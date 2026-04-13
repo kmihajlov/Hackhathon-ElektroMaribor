@@ -5,8 +5,10 @@ from datetime import datetime
 
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 
 from .analytics.pipeline import get_cached, run_full_analysis
+from .report import generate_meter_report
 from .models import (
     ClassificationResponse,
     HealthResponse,
@@ -211,3 +213,54 @@ def meter_detail(meter_id: str):
     ]
 
     return MeterDetailResponse(stats=stats, readings=readings)
+
+
+@app.get("/meter/{meter_id}/report")
+def meter_report(meter_id: str):
+    c = get_cached()
+    if not c or c.readings_df.empty:
+        return Response(content="Analiza se ni zaključila.", status_code=503)
+
+    df = c.readings_df
+    mdf = df[df["meter_id"].astype(str) == meter_id].sort_values("ts")
+    if mdf.empty:
+        return Response(content="Merilnik ni najden.", status_code=404)
+
+    vals = mdf["value"]
+    nonzero = vals[vals > 0]
+    n_anom = int(mdf["anomaly"].sum())
+    stats_dict = {
+        "n_readings": len(mdf),
+        "n_zero": int((vals == 0).sum()),
+        "avg_nonzero": float(nonzero.mean()) if len(nonzero) > 0 else 0.0,
+        "max_value": float(vals.max()),
+        "n_anomaly_hours": n_anom,
+        "anomaly_pct": round(n_anom / len(mdf) * 100, 1) if len(mdf) > 0 else 0.0,
+    }
+
+    normal = int((mdf["anomaly"] == 0).sum())
+    outage = int((mdf["kind"] == "outage").sum())
+    comms = int((mdf["kind"] == "comms").sum())
+    other = int(((mdf["anomaly"] == 1) & (~mdf["kind"].isin(["outage", "comms", "normal"]))).sum())
+    readings_summary = {"normal": normal, "outage": outage, "comms": comms, "other": other}
+
+    meter_incidents = [i for i in c.incidents if i.meter_id == meter_id]
+    incidents_list = [
+        {
+            "kind": inc.kind,
+            "start_ts": inc.start_ts.isoformat(),
+            "end_ts": inc.end_ts.isoformat(),
+            "duration_hours": inc.duration_hours,
+            "confidence": min(1.0, max(0.0, inc.max_confidence)),
+            "peak_grid_fraction": inc.peak_grid_fraction,
+        }
+        for inc in meter_incidents
+    ]
+
+    pdf_bytes = generate_meter_report(meter_id, stats_dict, incidents_list, readings_summary)
+    filename = f"porocilo_m{meter_id}_{datetime.now():%Y%m%d}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
