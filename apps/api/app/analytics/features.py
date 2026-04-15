@@ -4,76 +4,134 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+EPS = 1e-6
+
+
+def _consecutive_run_length(mask: pd.Series) -> pd.Series:
+    groups = mask.ne(mask.shift()).cumsum()
+    lengths = mask.groupby(groups).cumcount() + 1
+    return lengths.where(mask, 0).astype(float)
+
 
 def compute_features(df: pd.DataFrame) -> pd.DataFrame:
-    """Return a feature-only DataFrame (same index/order as *df*).
+    """Return engineered features for *df*.
 
-    *df* must contain columns: meter_id, ts, value.
+    *df* must contain columns: ``meter_id``, ``ts``, ``value``.
+    The caller is expected to keep the same sorted order for labels/predictions.
     """
-    df = df.sort_values(["meter_id", "ts"]).reset_index(drop=True)
-    v = df["value"].values
+    out = df.sort_values(["meter_id", "ts"]).reset_index(drop=True).copy()
 
-    # --- per-meter statistics ---
-    ms = df.groupby("meter_id")["value"].agg(["mean", "std", "median", "min", "max"])
-    ms["std"] = ms["std"].fillna(0)
-    m_mean = df["meter_id"].map(ms["mean"]).values
-    m_std = df["meter_id"].map(ms["std"]).values
-    m_med = df["meter_id"].map(ms["median"]).values
-    m_min = df["meter_id"].map(ms["min"]).values
-    m_max = df["meter_id"].map(ms["max"]).values
+    out["hour"] = out["ts"].dt.hour.astype(np.int8)
+    out["day_of_week"] = out["ts"].dt.dayofweek.astype(np.int8)
+    out["is_weekend"] = out["day_of_week"].isin([5, 6]).astype(np.int8)
+    out["hour_sin"] = np.sin(2 * np.pi * out["hour"] / 24.0)
+    out["hour_cos"] = np.cos(2 * np.pi * out["hour"] / 24.0)
+    out["dow_sin"] = np.sin(2 * np.pi * out["day_of_week"] / 7.0)
+    out["dow_cos"] = np.cos(2 * np.pi * out["day_of_week"] / 7.0)
 
-    # --- cross-meter hourly average ---
-    ts_mean = df.groupby("ts")["value"].transform("mean").values
+    grouped = out.groupby("meter_id", sort=False)
 
-    feat = pd.DataFrame(index=df.index)
+    for lag in [1, 3, 6, 24]:
+        out[f"lag_{lag}"] = grouped["value"].shift(lag)
 
-    # value transforms
-    feat["value"] = v
-    feat["log1p_value"] = np.log1p(np.maximum(v, 0.0))
+    out["delta_1"] = out["value"] - out["lag_1"]
+    out["delta_24"] = out["value"] - out["lag_24"]
+    out["abs_delta_1"] = out["delta_1"].abs()
+    out["abs_delta_24"] = out["delta_24"].abs()
 
-    # time cyclical + categorical
-    hour = df["ts"].dt.hour.values
-    feat["hour"] = hour
-    feat["hour_sin"] = np.sin(2 * np.pi * hour / 24)
-    feat["hour_cos"] = np.cos(2 * np.pi * hour / 24)
-    feat["dow"] = df["ts"].dt.dayofweek.values
-    feat["is_weekend"] = (df["ts"].dt.dayofweek >= 5).astype(np.int8).values
-    feat["month"] = df["ts"].dt.month.values
+    prev_values = grouped["value"].shift(1)
+    for window in [6, 24]:
+        rolled = prev_values.groupby(out["meter_id"]).rolling(window=window, min_periods=1)
+        out[f"rolling_mean_{window}"] = rolled.mean().reset_index(level=0, drop=True)
+        out[f"rolling_std_{window}"] = rolled.std().reset_index(level=0, drop=True)
 
-    # per-meter relative features
-    feat["z_score"] = (v - m_mean) / (m_std + 1e-8)
-    feat["rel_median"] = v / (m_med + 1e-8)
-    feat["dev_mean"] = np.abs(v - m_mean)
-    feat["range_pos"] = (v - m_min) / (m_max - m_min + 1e-8)
+    out["ratio_to_roll_6"] = out["value"] / (out["rolling_mean_6"] + EPS)
+    out["ratio_to_roll_24"] = out["value"] / (out["rolling_mean_24"] + EPS)
 
-    # meter-level descriptors (same for all rows of a meter)
-    feat["meter_std"] = m_std
-    feat["meter_cv"] = m_std / (np.abs(m_mean) + 1e-8)
-    feat["meter_range"] = m_max - m_min
+    out["zero_run_length"] = grouped["value"].transform(lambda s: _consecutive_run_length(s.eq(0)))
+    out["near_zero_run_length"] = grouped["value"].transform(lambda s: _consecutive_run_length(s.lt(1)))
+    out["is_exact_zero"] = out["value"].eq(0).astype(np.int8)
+    out["is_near_zero"] = out["value"].lt(1).astype(np.int8)
+    out["flat_run_length"] = grouped["value"].transform(
+        lambda s: (s.round(6).groupby(s.round(6).ne(s.round(6).shift()).cumsum()).cumcount() + 1).astype(np.float32)
+    )
+    out["same_as_prev"] = grouped["value"].transform(lambda s: s.round(6).eq(s.shift().round(6))).astype(np.int8)
 
-    # cross-meter features
-    feat["rel_ts_mean"] = v / (ts_mean + 1e-8)
-    feat["dev_ts_mean"] = v - ts_mean
+    meter_stats = (
+        out.groupby("meter_id")["value"]
+        .agg(
+            meter_mean="mean",
+            meter_std="std",
+            meter_median="median",
+            meter_zero_share=lambda s: s.eq(0).mean(),
+            meter_lt1_share=lambda s: s.lt(1).mean(),
+        )
+        .reset_index()
+    )
+    out = out.merge(meter_stats, on="meter_id", how="left")
+    out["zscore_meter"] = (out["value"] - out["meter_mean"]) / (out["meter_std"] + EPS)
+    out["ratio_to_meter_median"] = out["value"] / (out["meter_median"] + EPS)
 
-    # sequential (per-meter)
-    grp = df.groupby("meter_id")["value"]
-    feat["diff_prev"] = grp.diff(1).fillna(0).values
-    feat["abs_diff_prev"] = np.abs(feat["diff_prev"].values)
-    feat["diff_next"] = grp.diff(-1).fillna(0).abs().values
+    ts_stats = (
+        out.groupby("ts")["value"]
+        .agg(
+            ts_mean="mean",
+            ts_std="std",
+            ts_median="median",
+            ts_zero_share=lambda s: s.eq(0).mean(),
+            ts_lt1_share=lambda s: s.lt(1).mean(),
+            ts_lt5_share=lambda s: s.lt(5).mean(),
+        )
+        .reset_index()
+    )
+    out = out.merge(ts_stats, on="ts", how="left")
+    out["ratio_to_ts_mean"] = out["value"] / (out["ts_mean"] + EPS)
+    out["delta_vs_ts_median"] = out["value"] - out["ts_median"]
 
-    # rolling windows (per-meter)
-    for w in (3, 6, 12):
-        rm = grp.transform(lambda x: x.rolling(w, min_periods=1).mean())
-        rs = grp.transform(lambda x: x.rolling(w, min_periods=1).std().fillna(0))
-        feat[f"rmean_{w}"] = rm.values
-        feat[f"rstd_{w}"] = rs.values
-        feat[f"rdev_{w}"] = np.abs(v - rm.values)
-
-    # threshold indicators
-    feat["near_zero"] = (v < 0.5).astype(np.int8)
-
-    # change rate relative to previous value
-    prev = grp.shift(1).fillna(df["value"]).values
-    feat["change_rate"] = np.clip(np.abs(v - prev) / (np.abs(prev) + 1e-8), 0, 50)
-
-    return feat
+    feature_columns = [
+        "value",
+        "hour",
+        "day_of_week",
+        "is_weekend",
+        "hour_sin",
+        "hour_cos",
+        "dow_sin",
+        "dow_cos",
+        "lag_1",
+        "lag_3",
+        "lag_6",
+        "lag_24",
+        "delta_1",
+        "delta_24",
+        "abs_delta_1",
+        "abs_delta_24",
+        "rolling_mean_6",
+        "rolling_mean_24",
+        "rolling_std_6",
+        "rolling_std_24",
+        "ratio_to_roll_6",
+        "ratio_to_roll_24",
+        "zero_run_length",
+        "near_zero_run_length",
+        "flat_run_length",
+        "same_as_prev",
+        "is_exact_zero",
+        "is_near_zero",
+        "meter_mean",
+        "meter_std",
+        "meter_median",
+        "meter_zero_share",
+        "meter_lt1_share",
+        "zscore_meter",
+        "ratio_to_meter_median",
+        "ts_mean",
+        "ts_std",
+        "ts_median",
+        "ts_zero_share",
+        "ts_lt1_share",
+        "ts_lt5_share",
+        "ratio_to_ts_mean",
+        "delta_vs_ts_median",
+    ]
+    out[feature_columns] = out[feature_columns].astype(np.float32)
+    return out[feature_columns]

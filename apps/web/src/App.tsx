@@ -15,9 +15,9 @@ const NAV_ITEMS = [
 
 /* ---------- types ---------- */
 interface KPI { saidi_hours: number; saifi: number; n_meters: number }
-interface Classification { total: number; n_outage: number; n_comms: number; n_other: number }
+interface Classification { total: number; n_outage: number; n_comms: number; n_other: number; n_dead_meter: number }
 interface Summary { ready: boolean; message?: string; kpi?: KPI; classification?: Classification }
-interface MeterItem { meter_id: string; n_incidents: number; total_hours: number; n_outage: number; n_comms: number; n_other: number; longest_hours: number }
+interface MeterItem { meter_id: string; n_incidents: number; total_hours: number; n_outage: number; n_comms: number; n_other: number; n_dead_meter: number; longest_hours: number }
 interface Incident { id: string; meter_id: string; start_ts: string; end_ts: string; duration_hours: number; kind: string; confidence: number; peak_grid_fraction: number }
 interface HourlyReading { ts: string; value: number; anomaly: number; kind: string; confidence: number }
 interface MeterStats { meter_id: string; n_readings: number; n_zero: number; avg_nonzero: number; max_value: number; n_anomaly_hours: number; anomaly_pct: number }
@@ -63,10 +63,11 @@ function AnimNum({ value, decimals = 0, suffix = '' }: { value: number; decimals
 }
 
 /* ---------- classification split bar ---------- */
-function ClassificationBar({ outage, comms, other }: { outage: number; comms: number; other: number }) {
-  const total = outage + comms + other
+function ClassificationBar({ outage, comms, dead, other }: { outage: number; comms: number; dead: number; other: number }) {
+  const total = outage + comms + dead + other
   const pO = total > 0 ? (outage / total) * 100 : 0
   const pC = total > 0 ? (comms / total) * 100 : 0
+  const pD = total > 0 ? (dead / total) * 100 : 0
   const pX = total > 0 ? (other / total) * 100 : 0
   return (
     <div className="cls-wrap">
@@ -87,6 +88,14 @@ function ClassificationBar({ outage, comms, other }: { outage: number; comms: nu
           <span className="cls-label">Komunikacijske napake</span>
         </div>
         <div className="cls-divider" />
+        <div className="cls-card cls-dead-card">
+          <div className="cls-icon-wrap cls-icon-dead">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18.36 6.64a9 9 0 11-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+          </div>
+          <span className="cls-num"><AnimNum value={dead} /></span>
+          <span className="cls-label">Prekinitev delovanja</span>
+        </div>
+        <div className="cls-divider" />
         <div className="cls-card cls-other-card">
           <div className="cls-icon-wrap cls-icon-other">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
@@ -99,11 +108,13 @@ function ClassificationBar({ outage, comms, other }: { outage: number; comms: nu
         <div className="cls-bar cls-bar-3">
           <div className="cls-bar-outage" style={{ width: `${pO}%` }} />
           <div className="cls-bar-comms" style={{ width: `${pC}%` }} />
+          <div className="cls-bar-dead" style={{ width: `${pD}%` }} />
           <div className="cls-bar-other" style={{ width: `${pX}%` }} />
         </div>
         <div className="cls-bar-labels cls-bar-labels-3">
           <span className="cls-pct-outage">{pO.toFixed(1)}% izpadi</span>
           <span className="cls-pct-comms">{pC.toFixed(1)}% komunikacija</span>
+          <span className="cls-pct-dead">{pD.toFixed(1)}% prekinitev</span>
           <span className="cls-pct-other">{pX.toFixed(1)}% druge</span>
         </div>
       </div>
@@ -152,19 +163,25 @@ function MeterDistribution({ meters, totalMeters }: { meters: MeterItem[]; total
 function TopMetersChart({ meters }: { meters: MeterItem[] }) {
   const top = [...meters].sort((a, b) => b.n_incidents - a.n_incidents).slice(0, 10)
   const maxN = Math.max(...top.map(m => m.n_incidents), 1)
+  const segmentStyle = (pct: number, count: number): React.CSSProperties => ({
+    width: `${pct}%`,
+    minWidth: count > 0 ? '3px' : '0',
+  })
   return (
     <div className="stacked-chart">
       {top.map((m, i) => {
         const outPct = (m.n_outage / maxN) * 100
         const comPct = (m.n_comms / maxN) * 100
+        const deadPct = (m.n_dead_meter / maxN) * 100
         const othPct = (m.n_other / maxN) * 100
         return (
           <div key={m.meter_id} className="stacked-row fade-up" style={{ animationDelay: `${i * 50}ms` }}>
             <span className="stacked-id">m{m.meter_id}</span>
             <div className="stacked-track">
-              <div className="stacked-outage" style={{ width: `${outPct}%` }} />
-              <div className="stacked-comms" style={{ width: `${comPct}%` }} />
-              <div className="stacked-other" style={{ width: `${othPct}%` }} />
+              <div className="stacked-outage" style={segmentStyle(outPct, m.n_outage)} />
+              <div className="stacked-comms" style={segmentStyle(comPct, m.n_comms)} />
+              <div className="stacked-dead" style={segmentStyle(deadPct, m.n_dead_meter)} />
+              <div className="stacked-other" style={segmentStyle(othPct, m.n_other)} />
             </div>
             <span className="stacked-num">{m.n_incidents}</span>
           </div>
@@ -173,6 +190,7 @@ function TopMetersChart({ meters }: { meters: MeterItem[] }) {
       <div className="stacked-legend">
         <span className="stacked-leg-item"><span className="dot dot-outage" /> Izpadi</span>
         <span className="stacked-leg-item"><span className="dot dot-comms" /> Komunikacija</span>
+        <span className="stacked-leg-item"><span className="dot dot-dead" /> Prekinitev</span>
         <span className="stacked-leg-item"><span className="dot dot-other" /> Druge</span>
       </div>
     </div>
@@ -208,6 +226,7 @@ const PIE_COLOR: Record<string, string> = {
   outage:   '#EF9A9A',
   comms:    '#FFF176',
   other:    '#CE93D8',
+  dead_meter: '#BCAAA4',
   nodata:   '#BDBDBD',
 }
 const KIND_LABEL: Record<string, string> = {
@@ -215,7 +234,7 @@ const KIND_LABEL: Record<string, string> = {
   outage: 'Izpad',
   comms: 'Komunikacijska napaka',
   other: 'Druga anomalija',
-  dead_meter: 'Mrtvi merilnik',
+  dead_meter: 'Prekinitev delovanja',
 }
 
 /* ---------- daily timeline area chart ---------- */
@@ -224,6 +243,7 @@ const ANOMALY_BAND: Record<string, string> = {
   outage: 'rgba(211,47,47,.18)',
   comms: 'rgba(255,179,0,.18)',
   other: 'rgba(126,87,194,.18)',
+  dead_meter: 'rgba(141,110,99,.18)',
 }
 
 interface DayAgg { date: string; avg: number; kinds: Set<string> }
@@ -286,7 +306,7 @@ function DailyTimeline({ readings }: { readings: HourlyReading[] }) {
           {/* anomaly band rects */}
           {days.map((d, i) => {
             if (d.kinds.size === 0) return null
-            const kind = d.kinds.has('outage') ? 'outage' : d.kinds.has('comms') ? 'comms' : 'other'
+            const kind = d.kinds.has('outage') ? 'outage' : d.kinds.has('comms') ? 'comms' : d.kinds.has('dead_meter') ? 'dead_meter' : 'other'
             return <rect key={i} x={padL + i * barW} y={padT} width={barW} height={chartH} fill={ANOMALY_BAND[kind]} />
           })}
 
@@ -351,6 +371,7 @@ function DailyTimeline({ readings }: { readings: HourlyReading[] }) {
       <div className="tl-legend">
         <span><span className="hm-dot" style={{ background: 'rgba(211,47,47,.35)' }} /> Izpad</span>
         <span><span className="hm-dot" style={{ background: 'rgba(255,179,0,.35)' }} /> Komunikacija</span>
+        <span><span className="hm-dot" style={{ background: 'rgba(141,110,99,.35)' }} /> Prekinitev</span>
         <span><span className="hm-dot" style={{ background: 'rgba(126,87,194,.35)' }} /> Druge</span>
         <span><span className="hm-dot" style={{ background: '#43A047', borderRadius: '50%' }} /> Poraba (W)</span>
       </div>
@@ -363,13 +384,14 @@ function PieChart({ readings }: { readings: HourlyReading[] }) {
   const [hover, setHover] = useState<{ label: string; value: number; pct: number; x: number; y: number } | null>(null)
 
   const slices = useMemo(() => {
-    let normal = 0, outage = 0, comms = 0, other = 0
+    let normal = 0, outage = 0, comms = 0, dead = 0, other = 0
     const days = new Set<string>()
     for (const r of readings) {
       days.add(r.ts.slice(0, 10))
       if (!r.anomaly) normal++
       else if (r.kind === 'outage') outage++
       else if (r.kind === 'comms') comms++
+      else if (r.kind === 'dead_meter') dead++
       else other++
     }
     const totalPossible = days.size * 24
@@ -379,6 +401,7 @@ function PieChart({ readings }: { readings: HourlyReading[] }) {
       { label: 'Normalno',   value: normal,  color: PIE_COLOR.normal },
       { label: 'Izpad',      value: outage,  color: PIE_COLOR.outage },
       { label: 'Komunikacija', value: comms, color: PIE_COLOR.comms },
+      { label: 'Prekinitev delovanja', value: dead, color: PIE_COLOR.dead_meter },
       { label: 'Druge',      value: other,   color: PIE_COLOR.other },
       { label: 'Ni podatka', value: noData,  color: PIE_COLOR.nodata },
     ].map(s => ({ ...s, pct: s.value / total }))
@@ -595,6 +618,7 @@ function MeterDetailPage({ initialId, onBack }: { initialId: string; onBack: () 
                 <span><span className="hm-dot" style={{background: PIE_COLOR.normal}} /> Normalno</span>
                 <span><span className="hm-dot" style={{background: PIE_COLOR.outage}} /> Izpad</span>
                 <span><span className="hm-dot" style={{background: PIE_COLOR.comms, border:'1px solid #ddd'}} /> Komunikacija</span>
+                <span><span className="hm-dot" style={{background: PIE_COLOR.dead_meter}} /> Prekinitev</span>
                 <span><span className="hm-dot" style={{background: PIE_COLOR.other}} /> Druge</span>
                 <span><span className="hm-dot" style={{background: PIE_COLOR.nodata}} /> Ni podatka</span>
               </div>
@@ -618,10 +642,10 @@ function MeterDetailPage({ initialId, onBack }: { initialId: string; onBack: () 
                     {(dateFrom || dateTo) && <button className="date-clear" onClick={() => { setDateFrom(''); setDateTo(''); setIncPage(0) }}>&times;</button>}
                   </div>
                   <div className="filter-pills">
-                    {(['all', 'outage', 'comms', 'other'] as const).map(k => (
+                    {(['all', 'outage', 'comms', 'dead_meter', 'other'] as const).map(k => (
                       <button key={k} className={`pill ${kindFilter === k ? 'pill-active' : ''} pill-${k}`}
                         onClick={() => { setKindFilter(k); setIncPage(0) }}>
-                        {k === 'all' ? 'Vsi' : k === 'outage' ? 'Izpadi' : k === 'comms' ? 'Komunikacija' : 'Druge'}
+                        {k === 'all' ? 'Vsi' : k === 'outage' ? 'Izpadi' : k === 'comms' ? 'Komunikacija' : k === 'dead_meter' ? 'Prekinitev' : 'Druge'}
                       </button>
                     ))}
                   </div>
@@ -887,7 +911,7 @@ export default function App() {
             <section id="klasifikacija" className="two-col fade-up" style={{ animationDelay: '400ms' }}>
               <div className="card">
                 <h3>Klasifikacija dogodkov</h3>
-                <ClassificationBar outage={cls.n_outage} comms={cls.n_comms} other={cls.n_other} />
+                <ClassificationBar outage={cls.n_outage} comms={cls.n_comms} dead={cls.n_dead_meter} other={cls.n_other} />
               </div>
               <div className="card">
                 <h3>Porazdelitev merilnikov po stevilu dogodkov</h3>
@@ -946,6 +970,7 @@ export default function App() {
                     <div className="meter-tags">
                       {m.n_outage > 0 && <span className="badge-outage">{m.n_outage} izp.</span>}
                       {m.n_comms > 0 && <span className="badge-comms">{m.n_comms} kom.</span>}
+                      {m.n_dead_meter > 0 && <span className="badge-dead">{m.n_dead_meter} prek.</span>}
                       {m.n_other > 0 && <span className="badge-other">{m.n_other} dr.</span>}
                     </div>
                     <button className="meter-detail-btn" onClick={() => setDetailMeterId(m.meter_id)} title="Analiza merilnika">→</button>
@@ -995,9 +1020,9 @@ export default function App() {
                     {(dateFrom || dateTo) && <button className="date-clear" onClick={() => { setDateFrom(''); setDateTo(''); setPage(0) }}>&times;</button>}
                   </div>
                   <div className="filter-pills">
-                    {(['all', 'outage', 'comms', 'other'] as const).map(k => (
+                    {(['all', 'outage', 'comms', 'dead_meter', 'other'] as const).map(k => (
                       <button key={k} className={`pill ${kindFilter === k ? 'pill-active' : ''} pill-${k}`} onClick={() => { setKindFilter(k); setPage(0) }}>
-                        {k === 'all' ? 'Vsi' : k === 'outage' ? 'Izpadi' : k === 'comms' ? 'Komunikacija' : 'Druge'}
+                        {k === 'all' ? 'Vsi' : k === 'outage' ? 'Izpadi' : k === 'comms' ? 'Komunikacija' : k === 'dead_meter' ? 'Prekinitev' : 'Druge'}
                       </button>
                     ))}
                   </div>
@@ -1010,7 +1035,7 @@ export default function App() {
                     {incidents.map(inc => (
                       <tr key={inc.id}>
                         <td><strong>m{inc.meter_id}</strong></td>
-                        <td><span className={`badge-kind ${inc.kind === 'outage' ? 'badge-outage' : inc.kind === 'comms' ? 'badge-comms' : 'badge-other'}`}>{inc.kind === 'outage' ? 'Izpad' : inc.kind === 'comms' ? 'Komunikacija' : 'Druga anomalija'}</span></td>
+                        <td><span className={`badge-kind ${inc.kind === 'outage' ? 'badge-outage' : inc.kind === 'comms' ? 'badge-comms' : inc.kind === 'dead_meter' ? 'badge-dead' : 'badge-other'}`}>{inc.kind === 'outage' ? 'Izpad' : inc.kind === 'comms' ? 'Komunikacija' : inc.kind === 'dead_meter' ? 'Prekinitev delovanja' : 'Druga anomalija'}</span></td>
                         <td className="td-mono">{new Date(inc.start_ts).toLocaleString('sl-SI')}</td>
                         <td className="td-mono">{new Date(inc.end_ts).toLocaleString('sl-SI')}</td>
                         <td><span className="dur-pill">{inc.duration_hours} h</span></td>

@@ -26,6 +26,7 @@ class ClassificationResponse(BaseModel):
     n_outage: int
     n_comms: int
     n_other: int
+    n_dead_meter: int = 0
 
 
 class SummaryResponse(BaseModel):
@@ -43,6 +44,7 @@ class MeterSummaryItem(BaseModel):
     n_outage: int
     n_comms: int
     n_other: int
+    n_dead_meter: int = 0
     longest_hours: int
 
 

@@ -1,4 +1,3 @@
-import threading
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -7,7 +6,7 @@ from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
-from .analytics.pipeline import get_cached, run_full_analysis
+from .analytics.pipeline import get_cached
 from .report import generate_meter_report
 from .models import (
     ClassificationResponse,
@@ -26,17 +25,13 @@ from .models import (
 from .settings import settings
 
 
-def _run_bg():
-    try:
-        run_full_analysis("vsi_podatki")
-    except Exception as exc:
-        print(f"[pipeline] Analysis error: {exc}")
-
-
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    if not get_cached():
-        threading.Thread(target=_run_bg, daemon=True).start()
+    if get_cached() is None:
+        print(
+            "[api] No prediction cache found. "
+            "Run  python train.py  from the apps/api directory first."
+        )
     yield
 
 
@@ -80,6 +75,7 @@ def summary():
             n_outage=c.kpi.n_outage_events,
             n_comms=c.kpi.n_comms_events,
             n_other=c.kpi.n_other_events,
+            n_dead_meter=c.kpi.n_dead_meter_events,
         ),
     )
 
@@ -91,7 +87,7 @@ def meters_summary():
         return MetersResponse(items=[])
 
     agg: dict[str, dict] = defaultdict(
-        lambda: {"n": 0, "hours": 0, "outage": 0, "comms": 0, "other": 0, "longest": 0}
+        lambda: {"n": 0, "hours": 0, "outage": 0, "comms": 0, "other": 0, "dead_meter": 0, "longest": 0}
     )
     for inc in c.incidents:
         d = agg[inc.meter_id]
@@ -102,6 +98,8 @@ def meters_summary():
             d["outage"] += 1
         elif inc.kind == "comms":
             d["comms"] += 1
+        elif inc.kind == "dead_meter":
+            d["dead_meter"] += 1
         else:
             d["other"] += 1
 
@@ -113,6 +111,7 @@ def meters_summary():
             n_outage=d["outage"],
             n_comms=d["comms"],
             n_other=d["other"],
+            n_dead_meter=d["dead_meter"],
             longest_hours=d["longest"],
         )
         for mid, d in agg.items()
@@ -241,8 +240,9 @@ def meter_report(meter_id: str):
     normal = int((mdf["anomaly"] == 0).sum())
     outage = int((mdf["kind"] == "outage").sum())
     comms = int((mdf["kind"] == "comms").sum())
-    other = int(((mdf["anomaly"] == 1) & (~mdf["kind"].isin(["outage", "comms", "normal"]))).sum())
-    readings_summary = {"normal": normal, "outage": outage, "comms": comms, "other": other}
+    dead_meter = int((mdf["kind"] == "dead_meter").sum())
+    other = int(((mdf["anomaly"] == 1) & (~mdf["kind"].isin(["outage", "comms", "dead_meter", "normal"]))).sum())
+    readings_summary = {"normal": normal, "outage": outage, "comms": comms, "other": other, "dead_meter": dead_meter}
 
     meter_incidents = [i for i in c.incidents if i.meter_id == meter_id]
     incidents_list = [

@@ -11,6 +11,7 @@ KIND_SL = {
     "outage": "Izpad omrežja",
     "comms": "Komunikacijska napaka",
     "other": "Druga anomalija",
+    "dead_meter": "Prekinitev delovanja",
     "normal": "Normalno",
 }
 
@@ -125,6 +126,7 @@ def generate_meter_report(
             ("Normalne ure", str(rs.get("normal", 0))),
             ("Izpadi omrežja", str(rs.get("outage", 0))),
             ("Komunikacijske napake", str(rs.get("comms", 0))),
+            ("Prekinitev delovanja", str(rs.get("dead_meter", 0))),
             ("Druge anomalije", str(rs.get("other", 0))),
         ]
         for i, (label, val) in enumerate(breakdown):

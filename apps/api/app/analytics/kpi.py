@@ -15,12 +15,14 @@ class KPIResult:
     n_outage_events: int
     n_comms_events: int
     n_other_events: int
+    n_dead_meter_events: int = 0
 
 
 def compute_kpi(incidents: list[IncidentSegment], n_meters: int) -> KPIResult:
     outage = [i for i in incidents if i.kind == "outage"]
     comms = [i for i in incidents if i.kind == "comms"]
     other = [i for i in incidents if i.kind == "other"]
+    dead_meter = [i for i in incidents if i.kind == "dead_meter"]
     total_duration = sum(i.duration_hours for i in outage)
 
     return KPIResult(
@@ -31,4 +33,5 @@ def compute_kpi(incidents: list[IncidentSegment], n_meters: int) -> KPIResult:
         n_outage_events=len(outage),
         n_comms_events=len(comms),
         n_other_events=len(other),
+        n_dead_meter_events=len(dead_meter),
     )

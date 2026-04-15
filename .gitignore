@@ -20,3 +20,9 @@ dist/
 data/raw/
 data/processed/
 
+apps/api/_cache/reading.json
+apps/api/_cache/result.json
+apps/api/_cache/predictions_vsi_podatki_no_header.csv
+apps/api/_cache/readings.json
+apps/api/_cache/result.json
+apps/api/_cache/predictions_vsi_podatki_no_header.csv
